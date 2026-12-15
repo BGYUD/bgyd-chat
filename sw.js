@@ -1,7 +1,7 @@
 // Service worker BGYD Chat Web: cache kulit aplikasi agar bisa dibuka
 // dari layar utama iPhone. Pesan tetap realtime lewat ntfy.sh dan tidak
 // pernah di-cache di sini.
-const CACHE = "bgyd-chat-web-v1";
+const CACHE = "bgyd-chat-web-v3";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest",
                 "./icon-192.png", "./icon-512.png"];
 

@@ -66,6 +66,9 @@ input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--borde
 .bubble .body{white-space:pre-wrap;line-height:1.45}
 .bubble .body a{color:inherit;text-decoration:underline;word-break:break-all}
 .bubble .meta{text-align:right;color:var(--muted);font-size:11px;margin-top:3px}
+.bubble .sendstate{text-align:right;color:var(--muted);font-size:11px;margin-top:2px}
+.bubble .sendstate.failed{color:var(--danger)}
+.bubble .retrybtn{background:none;color:var(--danger);min-height:0;padding:2px 0 2px 6px;font-size:11px;font-weight:800;text-decoration:underline}
 .badge-new{background:var(--accent);color:var(--ink);border-radius:6px;padding:1px 7px;font-weight:800;font-size:11px;margin-left:6px;vertical-align:1px}
 .bubble img.photo{max-width:100%;border-radius:10px;display:block}
 .bubble video{max-width:100%;border-radius:10px;display:block}
@@ -114,7 +117,11 @@ input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--borde
    - Media: byte terenkripsi (IV + ciphertext) sebagai lampiran ntfy.
    - Kode undangan: base64url(JSON {v,type,title,topic,key,from,admins,enabled,policyTime}).
    - Payload pesan: {mid,from,type,text,time,...} type: msg|image|voice|video|join|rename|presence|autoOpenPolicy. */
-const BASE = "https://ntfy.sh";
+const DEFAULT_BASE = "https://ntfy.sh";
+function relayBase(){
+  const v = (store.get("relay_base", "") || "").trim().replace(/\/+$/, "");
+  return v || DEFAULT_BASE;
+}
 const MAX_MEDIA = 1800 * 1024;
 const PHOTO_TARGET = 1600 * 1024;
 const ONLINE_WINDOW_MS = 540000;          // 9 menit (v0.6.2)
@@ -222,7 +229,14 @@ let darkMode = store.get("dark_mode",
 function applyTheme(){ document.documentElement.classList.toggle("dark", !!darkMode);
   document.querySelector('meta[name="theme-color"]')
     .setAttribute("content", darkMode ? "#1f2c34" : "#128c4b"); }
-function loadData(){ conversations = store.get("data_" + me, []); }
+function loadData(){
+  conversations = store.get("data_" + me, []);
+  for (const c of conversations) for (const m of (c.messages || []))
+    if (m.from === me && m.status === "pending"){
+      m.status = "failed";
+      m.sendError = "Pengiriman terputus sebelum selesai.";
+    }
+}
 function saveData(){ store.set("data_" + me, conversations); }
 function findConv(id){ return conversations.find(c => c.id === id) || null; }
 function findByTopic(topic){ return conversations.find(c => c.topic === topic) || null; }
@@ -261,33 +275,180 @@ function nameColor(name){
 }
 
 // ---------- ntfy: kirim ----------
-let lastPublishAt = 0;
-async function publish(topic, body){
+// Publish mengembalikan hasil terstruktur agar UI bisa membedakan 429
+// (kuota ntfy gratis), jaringan mati/mode pesawat, timeout, dan error
+// server. Body yang sama (mid sama) dipakai ulang pada retry, jadi echo
+// atau respons yang hilang tidak membuat bubble/pesan ganda di penerima.
+let lastPublishAt = 0;          // publish terakhir yang BERHASIL
+let lastPublishAttemptAt = 0;   // percobaan publish terakhir (hemat kuota)
+let quotaBackoffUntil = 0;      // jangan publish presence sebelum waktu ini
+const inFlightSends = new Map(); // convId|mid -> Promise (anti dobel klik)
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+function parseRetryAfterMs(r){
+  const h = r.headers && r.headers.get ? r.headers.get("Retry-After") : null;
+  if (!h) return 0;
+  const secs = Number(h);
+  if (Number.isFinite(secs) && secs > 0) return secs * 1000;
+  const when = Date.parse(h);
+  return Number.isFinite(when) ? Math.max(0, when - Date.now()) : 0;
+}
+function publishErrorText(result){
+  if (!result || result.ok) return "";
+  if (result.kind === "quota")
+    return "Batas kirim server gratis tercapai (429). Tunggu sebentar, " +
+      "lalu ketuk “Kirim ulang” pada pesan itu.";
+  if (result.kind === "offline")
+    return "Tidak ada koneksi internet (mode pesawat/data mati?). " +
+      "Pesan ditandai belum terkirim; ketuk “Kirim ulang” setelah online.";
+  if (result.kind === "timeout")
+    return "Koneksi ke server terlalu lama (timeout). " +
+      "Ketuk “Kirim ulang” pada pesan itu.";
+  if (result.kind === "network")
+    return "Jaringan terputus saat mengirim. " +
+      "Ketuk “Kirim ulang” pada pesan itu.";
+  if (result.status === 413)
+    return "Pesan/media terlalu besar untuk server (413).";
+  if (result.status)
+    return "Server menolak kiriman (HTTP " + result.status + "). " +
+      "Ketuk “Kirim ulang” pada pesan itu.";
+  return "Pesan belum terkirim. Ketuk “Kirim ulang” pada pesan itu.";
+}
+async function publishOnce(topic, body, attachmentName){
+  lastPublishAttemptAt = Date.now();
+  const ctrl = ("AbortController" in window) ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : 0;
   try {
-    const r = await fetch(BASE + "/" + encodeURIComponent(topic),
-      { method:"POST", body });
-    if (r.ok) lastPublishAt = Date.now();
-    return r.ok;
-  } catch(e){ return false; }
+    // text/plain = "simple request" (tanpa preflight CORS) untuk Safari;
+    // lampiran memakai header X-Filename seperti Android.
+    const r = await fetch(relayBase() + "/" + encodeURIComponent(topic), {
+      method: attachmentName ? "PUT" : "POST",
+      body,
+      mode: "cors", credentials: "omit", cache: "no-store",
+      headers: attachmentName
+        ? { "X-Filename": attachmentName,
+            "Content-Type": "application/octet-stream" }
+        : { "Content-Type": "text/plain;charset=UTF-8" },
+      signal: ctrl ? ctrl.signal : undefined });
+    if (r.ok){
+      lastPublishAt = Date.now();
+      let json = null;
+      if (attachmentName) json = await r.json().catch(() => null);
+      return { ok:true, status:r.status, json };
+    }
+    const retryAfterMs = parseRetryAfterMs(r);
+    if (r.status === 429)
+      quotaBackoffUntil = Date.now() + Math.max(retryAfterMs, 60000);
+    // Baca body error secukupnya untuk diagnosis; jangan tampilkan mentah.
+    const detail = await r.text().catch(() => "");
+    return { ok:false, status:r.status, retryAfterMs,
+             kind: r.status === 429 ? "quota" : "http",
+             detail: String(detail || "").slice(0, 200) };
+  } catch(e){
+    const offline = typeof navigator !== "undefined" &&
+      navigator.onLine === false;
+    return { ok:false, status:0,
+             kind: offline ? "offline" :
+               (e && e.name === "AbortError" ? "timeout" : "network"),
+             detail: String(e && e.message || e || "") };
+  } finally { if (timer) clearTimeout(timer); }
+}
+function publishRetryable(result){
+  return !result.ok && (result.kind === "network" ||
+    result.kind === "timeout" || result.kind === "quota" ||
+    result.status >= 500);
+}
+async function publish(topic, body, opts){
+  const o = opts || {};
+  const attempts = Math.max(1, o.attempts || 3);
+  const delays = [1200, 3500, 8000];
+  let result = null;
+  for (let i = 0; i < attempts; i++){
+    result = await publishOnce(topic, body, o.attachmentName || "");
+    if (result.ok || !publishRetryable(result) || i === attempts - 1)
+      return result;
+    let wait = delays[Math.min(i, delays.length - 1)];
+    if (result.kind === "quota"){
+      // Hormati Retry-After, tetapi jangan menahan UI ber menit-menit:
+      // bila server minta tunggu lama, tandai gagal + tombol kirim ulang.
+      if (result.retryAfterMs > 15000) return result;
+      wait = Math.max(wait, result.retryAfterMs || 5000);
+    }
+    await sleep(wait);
+  }
+  return result;
 }
 async function publishAttachment(data, filename){
+  // Topic lampiran sekali pakai; retry memakai topic yang sama agar tidak
+  // membuang kuota untuk lampiran yatim baru pada setiap percobaan.
   const topic = "bgyd-media-" + randomHex(12);
-  const r = await fetch(BASE + "/" + topic, {
-    method:"PUT", body:data,
-    headers:{ "X-Filename": filename, "Content-Type":"application/octet-stream" }});
-  if (!r.ok) return null;
-  const o = await r.json().catch(() => null);
-  return o && o.attachment ? o.attachment.url : null;
+  const result = await publish(topic, data,
+    { attempts:2, attachmentName: filename });
+  const url = result.ok && result.json && result.json.attachment
+    ? result.json.attachment.url : null;
+  return { ok: !!url, url, result };
 }
-async function sendPayload(conv, type, text, extra, mid){
-  const payload = Object.assign(
-    { mid: mid || uuid(), from: me, type, text: text || "", time: Date.now() },
-    extra || {});
-  const body = await encryptText(conv.key, JSON.stringify(payload));
-  const ok = await publish(conv.topic, body);
-  if (!ok) toast("Pesan belum terkirim (jaringan/batas server?). Coba kirim lagi.");
-  return ok;
+async function sendPayload(conv, type, text, extra, mid, opts){
+  const o = opts || {};
+  const localMsg = o.localMsg || null;
+  const payloadMid = mid || uuid();
+  const flightKey = conv.id + "|" + payloadMid;
+  if (inFlightSends.has(flightKey)) return inFlightSends.get(flightKey);
+  const job = (async () => {
+    const payload = Object.assign(
+      { mid: payloadMid, from: me, type, text: text || "",
+        time: o.time || (localMsg && localMsg.time) || Date.now() },
+      extra || {});
+    if (localMsg){
+      localMsg.status = "pending"; delete localMsg.sendError;
+      saveData(); if (screen === "chat" && currentConvId === conv.id)
+        renderChat(false);
+    }
+    let result;
+    try {
+      const body = await encryptText(conv.key, JSON.stringify(payload));
+      // Body terenkripsi yang sama persis dipakai pada semua retry.
+      result = await publish(conv.topic, body,
+        { attempts: type === "presence" ? 1 : 3 });
+    } catch(e){
+      result = { ok:false, status:0, kind:"network",
+                 detail: String(e && e.message || e || "") };
+    }
+    if (localMsg){
+      localMsg.status = result.ok ? "sent" : "failed";
+      if (result.ok) delete localMsg.sendError;
+      else localMsg.sendError = publishErrorText(result);
+      saveData(); if (screen === "chat" && currentConvId === conv.id)
+        renderChat(false);
+    }
+    if (!result.ok && o.toast !== false) toast(publishErrorText(result));
+    return result;
+  })();
+  inFlightSends.set(flightKey, job);
+  try { return await job; }
+  finally { inFlightSends.delete(flightKey); }
 }
+async function retryMessage(conv, mid){
+  const m = (conv.messages || []).find(x => x.mid === mid);
+  if (!m || m.from !== me || m.status === "pending") return;
+  let extra = null;
+  if (m.type !== "msg"){
+    if (!m.mediaUrl)
+      return toast("Media belum terunggah; kirim ulang foto/voice-nya.");
+    extra = { mediaUrl:m.mediaUrl, mediaName:m.mediaName || "",
+      mime:m.mime || "", size:m.size || 0, dur:m.dur || 0 };
+    if (m.wave) extra.wave = m.wave;
+  }
+  return sendPayload(conv, m.type || "msg", m.text || "", extra, m.mid,
+    { localMsg:m, time:m.time });
+}
+async function retryFailedMessages(){
+  for (const conv of conversations)
+    for (const m of [...(conv.messages || [])])
+      if (m.from === me && m.status === "failed")
+        await retryMessage(conv, m.mid);
+}
+window.addEventListener("online", () => { retryFailedMessages(); });
 
 // ---------- ntfy: terima (SSE/EventSource, jalan di Safari) ----------
 let eventSource = null, reconnectTimer = 0, reconnectDelay = 2000, connState = "";
@@ -298,7 +459,7 @@ function connect(forceSince12h){
   let since = store.get("ntfy_since", 0);
   const nowSec = Math.floor(Date.now() / 1000);
   if (!since || forceSince12h) since = nowSec - 12 * 3600;
-  const url = BASE + "/" + topics().map(encodeURIComponent).join(",") +
+  const url = relayBase() + "/" + topics().map(encodeURIComponent).join(",") +
               "/sse?since=" + since;
   connState = "menyambung…"; renderConn();
   const es = new EventSource(url);
@@ -383,7 +544,16 @@ async function handleRaw(raw){
   touchPresence(conv, from, seenTs);
   conv.messages = conv.messages || [];
   const mid = payload.mid || raw.id;
-  if (conv.messages.some(m => m.mid === mid || m.mid === raw.id)){ saveData(); return; }
+  const existing = conv.messages.find(m => m.mid === mid || m.mid === raw.id);
+  if (existing){
+    // Echo pesan sendiri / retry yang ternyata sampai: satu bubble saja,
+    // statusnya menjadi terkirim.
+    if (existing.from === me && existing.status !== "sent"){
+      existing.status = "sent"; delete existing.sendError;
+      saveData(); refresh();
+    } else saveData();
+    return;
+  }
   if (from === me && !payload.mid && type !== "join" && type !== "rename") return;
   if (type === "join"){
     conv.members = conv.members || [];
@@ -420,7 +590,9 @@ let lastPresenceSent = 0;
 async function sendPresence(){
   if (!me || document.hidden) return;
   const now = Date.now();
-  if (now - Math.max(lastPresenceSent, lastPublishAt) < PRESENCE_INTERVAL_MS) return;
+  if (now < quotaBackoffUntil) return;
+  if (now - Math.max(lastPresenceSent, lastPublishAt, lastPublishAttemptAt)
+      < PRESENCE_INTERVAL_MS) return;
   const groups = conversations.filter(c => c.type === "group");
   if (!groups.length) return;
   const today = new Date().toISOString().slice(0,10).replace(/-/g,"");
@@ -433,7 +605,9 @@ async function sendPresence(){
     if (sentToday + sent >= PRESENCE_DAILY_CAP) break;
     const payload = { mid: uuid(), from: me, type:"presence", time: Date.now() };
     const body = await encryptText(conv.key, JSON.stringify(payload));
-    if (await publish(conv.topic, body)) sent++;
+    const result = await publish(conv.topic, body, { attempts:1 });
+    if (result.ok) sent++;
+    if (result.kind === "quota") break; // jangan bakar kuota grup lain
   }
   if (sent) { store.set("presenceDay", today);
               store.set("presenceCount", sentToday + sent); }
@@ -699,9 +873,15 @@ function bubbleHtml(conv, m, newMid){
   } else {
     body = `<div class="body">${linkify(m.text || "")}</div>`;
   }
+  let state = "";
+  if (mine && m.status === "pending")
+    state = `<div class="sendstate">🕓 Mengirim…</div>`;
+  else if (mine && m.status === "failed")
+    state = `<div class="sendstate failed">⚠️ Belum terkirim` +
+      `<button class="retrybtn" data-retry="${esc(m.mid)}">Kirim ulang</button></div>`;
   return `<div class="bubble ${mine ? "me" : ""}">
     <div class="sender" style="color:${nameColor(m.from || "")}">${esc(sender)}${badge}</div>
-    ${body}<div class="meta">${timeStr(m.time || Date.now())}</div></div>`;
+    ${body}<div class="meta">${timeStr(m.time || Date.now())}</div>${state}</div>`;
 }
 function openChat(id){
   const conv = findConv(id);
@@ -765,13 +945,28 @@ function renderChat(scrollBottom){
   document.getElementById("voiceBtn").onclick = () => startVoice(conv);
   $app.querySelectorAll("[data-voice]").forEach(el =>
     el.onclick = () => toggleVoice(conv, el.dataset.voice));
+  $app.querySelectorAll("[data-retry]").forEach(el =>
+    el.onclick = () => retryMessage(conv, el.dataset.retry));
 }
 async function sendText(conv, text){
-  const mid = uuid();
   conv.messages = conv.messages || [];
-  conv.messages.push({ mid, from: me, type:"msg", text, time: Date.now() });
+  // Ketuk Kirim lagi untuk teks yang sama yang masih pending/gagal =
+  // kirim ulang bubble yang sama, bukan bubble duplikat baru.
+  const dup = [...conv.messages].reverse().find(m =>
+    m.from === me && (m.type || "msg") === "msg" && m.text === text &&
+    (m.status === "pending" || m.status === "failed") &&
+    Date.now() - (m.time || 0) < 10 * 60 * 1000);
+  if (dup){
+    if (dup.status === "failed") retryMessage(conv, dup.mid);
+    else toast("Pesan yang sama sedang dikirim…");
+    return;
+  }
+  const mid = uuid();
+  const m = { mid, from: me, type:"msg", text, time: Date.now(),
+              status:"pending" };
+  conv.messages.push(m);
   saveData(); renderChat(true);
-  await sendPayload(conv, "msg", text, null, mid);
+  await sendPayload(conv, "msg", text, null, mid, { localMsg:m });
 }
 
 // ---------- Media: unduh + dekripsi ----------
@@ -805,10 +1000,13 @@ async function sendMedia(conv, type, data, mime, name, dur, wave){
   toast("Mengirim " + (type === "image" ? "gambar" : "pesan suara") + " terenkripsi…");
   try {
     const encrypted = await encryptBytes(conv.key, data);
-    const url = await publishAttachment(encrypted, name + ".enc");
-    if (!url) return toast("Gagal mengunggah media (jaringan/batas server). Coba lagi.");
+    const up = await publishAttachment(encrypted, name + ".enc");
+    const url = up.url;
+    if (!url) return toast("Gagal mengunggah media. " +
+      publishErrorText(up.result));
     const mid = uuid();
     const m = { mid, from: me, type, text:"", time: Date.now(),
+      status:"pending",
       mediaUrl: url, mediaName: name, mime, size: data.length, dur: dur || 0 };
     if (wave) m.wave = wave;
     const blob = new Blob([data], { type: mime });
@@ -823,7 +1021,7 @@ async function sendMedia(conv, type, data, mime, name, dur, wave){
     const extra = { mediaUrl: url, mediaName: name, mime,
       size: data.length, dur: dur || 0 };
     if (wave) extra.wave = wave;
-    await sendPayload(conv, type, "", extra, mid);
+    await sendPayload(conv, type, "", extra, mid, { localMsg:m });
   } catch(e){ toast("Gagal mengirim media: " + e.message); }
 }
 
@@ -1105,6 +1303,7 @@ function showProfile(){
     <p>Masuk sebagai <b>@${esc(me)}</b> (tersimpan di browser ini saja).</p>
     <button class="secondary" id="themeBtn">${darkMode ?
       "☀️ Mode terang" : "🌙 Mode malam"}</button>
+    <button class="secondary" id="relayBtn">🌐 Server relay: ${esc(relayBase())}</button>
     <button class="secondary" id="clearAllBtn">🗑 Hapus semua riwayat chat</button>
     <p>Batasan iPhone/web: tidak ada kotak chat melayang dan tidak ada
     auto-buka link senyap (iOS melarangnya), notifikasi latar belakang
@@ -1115,6 +1314,21 @@ function showProfile(){
   modal.querySelector("#themeBtn").onclick = () => {
     darkMode = !darkMode; store.set("dark_mode", darkMode);
     applyTheme(); closeSheet(); refresh();
+  };
+  modal.querySelector("#relayBtn").onclick = () => {
+    const cur = store.get("relay_base", "") || "";
+    const v = prompt("Alamat server relay. Kosongkan untuk ntfy.sh publik " +
+      "(limit 250 pesan/hari per IP). Contoh: " +
+      "https://bgyd-relay.akunmu.workers.dev\nPENTING: semua anggota grup " +
+      "harus memakai alamat relay yang sama.", cur);
+    if (v === null) return;
+    const clean = v.trim().replace(/\/+$/, "");
+    if (clean && !clean.startsWith("https://"))
+      return toast("Alamat relay harus diawali https://");
+    store.set("relay_base", clean);
+    store.set("ntfy_since", Math.floor(Date.now()/1000) - 12*3600);
+    closeSheet(); connect(false);
+    toast(clean ? "Relay diganti ke " + clean : "Relay: ntfy.sh publik");
   };
   modal.querySelector("#clearAllBtn").onclick = () => confirmSheet(
     "Hapus semua riwayat?",
