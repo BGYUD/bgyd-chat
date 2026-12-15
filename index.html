@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BGYD Chat</title>
+<meta name="description" content="BGYD Chat versi web/PWA — chat grup ringan terenkripsi, kompatibel dengan aplikasi Android BGYD Chat.">
+<meta name="theme-color" content="#128c4b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BGYD Chat">
+<style>
+:root{
+  --bg:#e7dfd3; --surface:#ffffff; --header:#128c4b; --primary:#25a35a;
+  --text:#1e2924; --muted:#667781; --bubble-me:#d9f2e3; --bubble-them:#ffffff;
+  --accent:#f5c518; --ink:#1e2924; --border:#d8d2c4; --danger:#d63a2f;
+  --input-bg:#ffffff;
+}
+html.dark{
+  --bg:#0b141a; --surface:#1f2c34; --header:#1f2c34; --primary:#00a884;
+  --text:#e9edef; --muted:#8696a0; --bubble-me:#005c4b; --bubble-them:#1f2c34;
+  --accent:#f5c518; --ink:#111b21; --border:#2a3942; --danger:#f15c6d;
+  --input-bg:#2a3942;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:15px}
+#app{max-width:640px;margin:0 auto;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--primary);color:#fff;font-weight:600;cursor:pointer;min-height:44px}
+button.secondary{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+button.accent{background:var(--accent);color:var(--ink)}
+button.danger{background:var(--danger)}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);color:var(--text)}
+.header{background:var(--header);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;align-items:center;gap:8px}
+.header .title{flex:1;font-weight:700;font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.header button{background:rgba(255,255,255,.16);min-height:40px;padding:8px 12px}
+.scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.auth{padding:28px 22px;text-align:center}
+.auth .logo{font-size:52px}
+.auth h1{margin:4px 0;font-size:32px}
+.auth .sub{color:var(--muted);margin-bottom:22px;line-height:1.5}
+.auth .field{margin-bottom:10px;text-align:left}
+.pwrow{display:flex;gap:6px}.pwrow input{flex:1}.pwrow button{width:52px}
+.auth .main{width:100%;min-height:52px;font-size:16px;margin-top:4px}
+.auth .toggle{width:100%;margin-top:8px}
+.auth .hint{color:var(--muted);font-size:12px;line-height:1.6;margin:16px 0}
+.actions{display:flex;gap:8px;padding:10px}
+.actions button{flex:1}
+.conv{display:flex;gap:10px;align-items:center;padding:12px 14px;background:var(--surface);border-bottom:1px solid var(--border);cursor:pointer}
+.conv .grow{flex:1;min-width:0}
+.conv .name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .last{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .time{color:var(--muted);font-size:12px}
+.empty{padding:22px;color:var(--muted);line-height:1.6}
+.presence{display:flex;gap:12px;overflow-x:auto;padding:7px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:13px;white-space:nowrap}
+.presence .off{color:var(--muted)}
+.newlinkbar{padding:8px 10px;background:var(--surface);border-bottom:1px solid var(--border)}
+.newlinkbar button{width:100%;min-height:52px;font-size:16px;font-weight:800}
+.msgs{padding:10px 10px 4px;display:flex;flex-direction:column;gap:6px}
+.bubble{max-width:82%;padding:8px 11px 6px;border-radius:14px;background:var(--bubble-them);align-self:flex-start;box-shadow:0 1px 1px rgba(0,0,0,.12);word-break:break-word}
+.bubble.me{background:var(--bubble-me);align-self:flex-end}
+.bubble .sender{font-weight:800;font-size:13px;margin-bottom:2px}
+.bubble .body{white-space:pre-wrap;line-height:1.45}
+.bubble .body a{color:inherit;text-decoration:underline;word-break:break-all}
+.bubble .meta{text-align:right;color:var(--muted);font-size:11px;margin-top:3px}
+.badge-new{background:var(--accent);color:var(--ink);border-radius:6px;padding:1px 7px;font-weight:800;font-size:11px;margin-left:6px;vertical-align:1px}
+.bubble img.photo{max-width:100%;border-radius:10px;display:block}
+.bubble video{max-width:100%;border-radius:10px;display:block}
+.voice{display:flex;align-items:center;gap:8px;min-width:210px}
+.voice .play{width:44px;height:44px;border-radius:50%;padding:0;font-size:17px;flex:none}
+.wave{display:flex;align-items:center;gap:2px;height:34px;flex:1}
+.wave i{display:block;width:3px;border-radius:2px;background:var(--muted);opacity:.55}
+.wave i.done{background:var(--primary);opacity:1}
+.voice .dur{font-size:12px;color:var(--muted)}
+.composer{display:flex;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--border);align-items:flex-end}
+.composer textarea{flex:1;resize:none;max-height:110px;border-radius:22px;padding:11px 14px}
+.composer button{border-radius:50%;width:46px;height:46px;padding:0;flex:none;font-size:18px}
+.composer button.send{border-radius:22px;width:auto;padding:0 16px;font-size:15px}
+.recbar{display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--surface);border-top:1px solid var(--border)}
+.recbar .grow{flex:1;font-weight:700}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.sheet{background:var(--surface);color:var(--text);width:100%;max-width:640px;max-height:88dvh;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{margin:0 0 10px;font-size:19px}
+.sheet p{color:var(--muted);line-height:1.55}
+.sheet .row{margin-bottom:10px}
+.sheet button{width:100%;margin-bottom:8px}
+.sheet textarea{min-height:84px;word-break:break-all}
+.member{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--border)}
+.member .grow{flex:1;min-width:0}
+.member .status{color:var(--muted);font-size:12px}
+.switch{position:relative;width:52px;height:32px;flex:none}
+.switch input{opacity:0;width:100%;height:100%;margin:0;position:absolute;cursor:pointer;z-index:2}
+.switch .track{position:absolute;inset:0;background:var(--border);border-radius:999px;transition:.2s}
+.switch .track:after{content:"";position:absolute;width:26px;height:26px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.switch input:checked + .track{background:var(--primary)}
+.switch input:checked + .track:after{left:23px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));background:#222;color:#fff;padding:11px 16px;border-radius:12px;max-width:92vw;text-align:center;z-index:99;display:none;line-height:1.45;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.conn{font-size:12px;opacity:.85}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<input type="file" id="filePick" accept="image/*" hidden>
+<script>
+"use strict";
+/* BGYD Chat Web/PWA — kompatibel persis dengan aplikasi Android:
+   - Topic ntfy.sh: "sapachat-" + 32 hex acak; kunci grup: 32 hex acak.
+   - Enkripsi: AES-256-GCM, kunci = SHA-256("sapachat:" + secret),
+     IV 12 byte acak di depan ciphertext, format "S1." + base64url.
+   - Media: byte terenkripsi (IV + ciphertext) sebagai lampiran ntfy.
+   - Kode undangan: base64url(JSON {v,type,title,topic,key,from,admins,enabled,policyTime}).
+   - Payload pesan: {mid,from,type,text,time,...} type: msg|image|voice|video|join|rename|presence|autoOpenPolicy. */
+const BASE = "https://ntfy.sh";
+const MAX_MEDIA = 1800 * 1024;
+const PHOTO_TARGET = 1600 * 1024;
+const ONLINE_WINDOW_MS = 540000;          // 9 menit (v0.6.2)
+const PRESENCE_INTERVAL_MS = 240000;      // heartbeat tiap 4 menit
+const PRESENCE_DAILY_CAP = 90;            // maks 90/hari, sisa kuota untuk pesan asli
+const TIKTOK_LINK_RE = /https?:\/\/(?:[a-z0-9-]+\.)*tiktok\.com\/[^\s"'<>]+/gi;
+
+const $app = document.getElementById("app");
+const $toast = document.getElementById("toast");
+let toastTimer = 0;
+function toast(s){ $toast.textContent = s; $toast.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(()=> $toast.style.display="none", 4200); }
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function uuid(){ return (crypto.randomUUID ? crypto.randomUUID() :
+  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = crypto.getRandomValues(new Uint8Array(1))[0] % 16;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16); })); }
+function randomHex(bytes){ return [...crypto.getRandomValues(new Uint8Array(bytes))]
+  .map(b => b.toString(16).padStart(2,"0")).join(""); }
+function timeStr(t){ const d = new Date(t);
+  return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0"); }
+function fmtDur(ms){ const s = Math.max(0, Math.round(ms/1000));
+  return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); }
+
+// ---------- base64url (sama seperti Base64.URL_SAFE Android, berpadding) ----------
+function b64urlEncode(bytes){
+  let bin = ""; const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH)
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_");
+}
+function b64urlDecode(str){
+  let s = String(str).trim().replace(/-/g,"+").replace(/_/g,"/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s); const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const te = new TextEncoder(), td = new TextDecoder();
+
+// ---------- Enkripsi AES-256-GCM (WebCrypto) ----------
+const keyCache = new Map();
+async function deriveKey(secret){
+  if (!keyCache.has(secret)){
+    const digest = await crypto.subtle.digest("SHA-256", te.encode("sapachat:" + secret));
+    keyCache.set(secret, await crypto.subtle.importKey(
+      "raw", digest, { name:"AES-GCM" }, false, ["encrypt","decrypt"]));
+  }
+  return keyCache.get(secret);
+}
+async function encryptText(secret, plain){
+  const key = await deriveKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name:"AES-GCM", iv, tagLength:128 }, key, te.encode(plain)));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return "S1." + b64urlEncode(out);
+}
+async function decryptText(secret, encoded){
+  if (!String(encoded).startsWith("S1.")) throw new Error("format tidak dikenal");
+  const raw = b64urlDecode(encoded.slice(3));
+  const key = await deriveKey(secret);
+  const pt = await crypto.subtle.decrypt(
+    { name:"AES-GCM", iv: raw.subarray(0,12), tagLength:128 }, key, raw.subarray(12));
+  return td.decode(pt);
+}
+async function encryptBytes(secret, plain){
+  const key = await deriveKey(secret);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name:"AES-GCM", iv, tagLength:128 }, key, plain));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return out;
+}
+async function decryptBytes(secret, raw){
+  if (raw.length <= 12) throw new Error("media rusak");
+  const key = await deriveKey(secret);
+  return new Uint8Array(await crypto.subtle.decrypt(
+    { name:"AES-GCM", iv: raw.subarray(0,12), tagLength:128 }, key, raw.subarray(12)));
+}
+async function sha256Hex(s){
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", te.encode(s)));
+  return [...d].map(b => b.toString(16).padStart(2,"0")).join("");
+}
+
+// ---------- Penyimpanan lokal (skema sama seperti Android) ----------
+const store = {
+  get(k, def){ try { const v = localStorage.getItem("bgyd_" + k);
+    return v === null ? def : JSON.parse(v); } catch(e){ return def; } },
+  set(k, v){ try { localStorage.setItem("bgyd_" + k, JSON.stringify(v)); }
+    catch(e){ /* kuota penuh: buang data media lokal tertua lalu coba lagi */
+      try { trimLocalMedia(); localStorage.setItem("bgyd_" + k, JSON.stringify(v)); }
+      catch(e2){} } }
+};
+let me = store.get("session", "");
+let conversations = [];
+let screen = "auth";           // auth | home | chat
+let currentConvId = "";
+let registerMode = false;
+let darkMode = store.get("dark_mode",
+  window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+function applyTheme(){ document.documentElement.classList.toggle("dark", !!darkMode);
+  document.querySelector('meta[name="theme-color"]')
+    .setAttribute("content", darkMode ? "#1f2c34" : "#128c4b"); }
+function loadData(){ conversations = store.get("data_" + me, []); }
+function saveData(){ store.set("data_" + me, conversations); }
+function findConv(id){ return conversations.find(c => c.id === id) || null; }
+function findByTopic(topic){ return conversations.find(c => c.topic === topic) || null; }
+function trimLocalMedia(){
+  for (const c of conversations) for (const m of (c.messages || []))
+    if (m.localData && m.localData.length > 200000) delete m.localData;
+}
+
+// ---------- Link TikTok LIVE / badge New ----------
+function findTikTokLink(text){
+  if (!text) return null;
+  const matches = String(text).match(TIKTOK_LINK_RE) || [];
+  for (const raw of matches){
+    const link = raw.replace(/[).,;]+$/, "");
+    const lower = link.toLowerCase();
+    if (lower.includes("/live") || lower.includes("vm.tiktok.com") ||
+        lower.includes("vt.tiktok.com")) return link;
+  }
+  return null;
+}
+function latestLink(conv){
+  const msgs = conv.messages || [];
+  for (let i = msgs.length - 1; i >= 0; i--){
+    const m = msgs[i];
+    if ((m.type || "msg") !== "msg") continue;
+    const link = findTikTokLink(m.text);
+    if (link) return { mid: m.mid, url: link };
+  }
+  return null;
+}
+const NAME_COLORS = ["#e17076","#7bc862","#e5ca77","#65aadd","#a695e7",
+                     "#ee7aae","#6ec9cb","#faa774","#f2a65a","#5fb878"];
+function nameColor(name){
+  let h = 0; for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) | 0;
+  return NAME_COLORS[Math.abs(h) % NAME_COLORS.length];
+}
+
+// ---------- ntfy: kirim ----------
+let lastPublishAt = 0;
+async function publish(topic, body){
+  try {
+    const r = await fetch(BASE + "/" + encodeURIComponent(topic),
+      { method:"POST", body });
+    if (r.ok) lastPublishAt = Date.now();
+    return r.ok;
+  } catch(e){ return false; }
+}
+async function publishAttachment(data, filename){
+  const topic = "bgyd-media-" + randomHex(12);
+  const r = await fetch(BASE + "/" + topic, {
+    method:"PUT", body:data,
+    headers:{ "X-Filename": filename, "Content-Type":"application/octet-stream" }});
+  if (!r.ok) return null;
+  const o = await r.json().catch(() => null);
+  return o && o.attachment ? o.attachment.url : null;
+}
+async function sendPayload(conv, type, text, extra, mid){
+  const payload = Object.assign(
+    { mid: mid || uuid(), from: me, type, text: text || "", time: Date.now() },
+    extra || {});
+  const body = await encryptText(conv.key, JSON.stringify(payload));
+  const ok = await publish(conv.topic, body);
+  if (!ok) toast("Pesan belum terkirim (jaringan/batas server?). Coba kirim lagi.");
+  return ok;
+}
+
+// ---------- ntfy: terima (SSE/EventSource, jalan di Safari) ----------
+let eventSource = null, reconnectTimer = 0, reconnectDelay = 2000, connState = "";
+function topics(){ return conversations.map(c => c.topic).filter(Boolean); }
+function connect(forceSince12h){
+  disconnect();
+  if (!me || !topics().length) { connState = ""; return; }
+  let since = store.get("ntfy_since", 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!since || forceSince12h) since = nowSec - 12 * 3600;
+  const url = BASE + "/" + topics().map(encodeURIComponent).join(",") +
+              "/sse?since=" + since;
+  connState = "menyambung…"; renderConn();
+  const es = new EventSource(url);
+  eventSource = es;
+  es.onopen = () => { reconnectDelay = 2000; connState = "terhubung"; renderConn(); };
+  es.onmessage = ev => {
+    let raw; try { raw = JSON.parse(ev.data); } catch(e){ return; }
+    if (raw.event !== "message") return;
+    if (raw.time) store.set("ntfy_since", Math.max(store.get("ntfy_since",0), raw.time));
+    handleRaw(raw);
+  };
+  es.onerror = () => {
+    if (eventSource !== es) return;
+    es.close(); eventSource = null;
+    connState = "terputus, menyambung lagi…"; renderConn();
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(() => connect(false), reconnectDelay);
+    reconnectDelay = Math.min(reconnectDelay * 2, 60000);
+  };
+}
+function disconnect(){
+  clearTimeout(reconnectTimer);
+  if (eventSource){ eventSource.close(); eventSource = null; }
+}
+function renderConn(){
+  const el = document.getElementById("connState");
+  if (el) el.textContent = connState ? " • " + connState : "";
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && me){
+    if (!eventSource) connect(false);
+    sendPresence();
+  }
+});
+
+function touchPresence(conv, member, ts){
+  if (!member) return false;
+  conv.members = conv.members || [];
+  conv.presence = conv.presence || {};
+  let changed = false;
+  if (!conv.members.includes(member)){ conv.members.push(member); changed = true; }
+  if (ts > (conv.presence[member] || 0)){ conv.presence[member] = ts; changed = true; }
+  return changed;
+}
+function isOnline(conv, member){
+  if (member === me) return true;
+  const seen = (conv.presence || {})[member] || 0;
+  const now = Date.now();
+  return seen > 0 && now - seen < ONLINE_WINDOW_MS && seen - now < ONLINE_WINDOW_MS;
+}
+function applyAutoOpenPolicy(conv, from, payload){
+  if (!Array.isArray(payload.enabled)) return false;   // format lama diabaikan
+  const admins = conv.admins || [];
+  const adminsEmpty = admins.length === 0;
+  if (!adminsEmpty && !admins.includes(from)) return false;
+  if ((payload.policyTime || 0) <= (conv.autoOpenPolicyTime || 0) && !adminsEmpty)
+    return false;
+  if (adminsEmpty){
+    const synced = Array.isArray(payload.admins) ? [...payload.admins] : [];
+    if (!synced.includes(from)) synced.push(from);
+    conv.admins = synced;
+  }
+  conv.autoOpenEnabled = [...new Set(payload.enabled.filter(Boolean))];
+  conv.autoOpenPolicyTime = Math.max(payload.policyTime || 0, Date.now());
+  return true;
+}
+
+async function handleRaw(raw){
+  const conv = findByTopic(raw.topic);
+  if (!conv) return;
+  let payload;
+  try { payload = JSON.parse(await decryptText(conv.key, raw.message)); }
+  catch(e){ return; }
+  const from = payload.from || "";
+  const type = payload.type || "msg";
+  let seenTs = payload.time || Date.now();
+  if (seenTs > Date.now()) seenTs = Date.now();
+  if (type === "presence"){
+    if (touchPresence(conv, from, seenTs)){ saveData(); renderPresence(); }
+    return;
+  }
+  touchPresence(conv, from, seenTs);
+  conv.messages = conv.messages || [];
+  const mid = payload.mid || raw.id;
+  if (conv.messages.some(m => m.mid === mid || m.mid === raw.id)){ saveData(); return; }
+  if (from === me && !payload.mid && type !== "join" && type !== "rename") return;
+  if (type === "join"){
+    conv.members = conv.members || [];
+    if (from && !conv.members.includes(from)) conv.members.push(from);
+    saveData(); refresh(); return;
+  }
+  if (type === "rename"){
+    if (payload.text) conv.title = payload.text;
+    saveData(); refresh(); return;
+  }
+  if (type === "autoOpenPolicy"){
+    if (applyAutoOpenPolicy(conv, from, payload)){ saveData(); refresh(); }
+    return;
+  }
+  const m = { mid, from, type, text: payload.text || "",
+              time: payload.time || Date.now() };
+  if (payload.mediaUrl){
+    m.mediaUrl = payload.mediaUrl; m.mediaName = payload.mediaName || "";
+    m.mime = payload.mime || ""; m.size = payload.size || 0;
+    m.dur = payload.dur || 0;
+    if (payload.wave) m.wave = payload.wave;
+  }
+  conv.messages.push(m);
+  conv.messages.sort((a,b) => (a.time||0) - (b.time||0));
+  if (conv.messages.length > 500)
+    conv.messages = conv.messages.slice(-500);
+  saveData();
+  if (m.mediaUrl && from !== me) ensureMedia(conv, m);
+  refresh();
+}
+
+// ---------- Presence hemat kuota (seperti v0.6.2) ----------
+let lastPresenceSent = 0;
+async function sendPresence(){
+  if (!me || document.hidden) return;
+  const now = Date.now();
+  if (now - Math.max(lastPresenceSent, lastPublishAt) < PRESENCE_INTERVAL_MS) return;
+  const groups = conversations.filter(c => c.type === "group");
+  if (!groups.length) return;
+  const today = new Date().toISOString().slice(0,10).replace(/-/g,"");
+  let sentToday = store.get("presenceDay","") === today
+    ? store.get("presenceCount",0) : 0;
+  if (sentToday >= PRESENCE_DAILY_CAP) return;
+  lastPresenceSent = now;
+  let sent = 0;
+  for (const conv of groups){
+    if (sentToday + sent >= PRESENCE_DAILY_CAP) break;
+    const payload = { mid: uuid(), from: me, type:"presence", time: Date.now() };
+    const body = await encryptText(conv.key, JSON.stringify(payload));
+    if (await publish(conv.topic, body)) sent++;
+  }
+  if (sent) { store.set("presenceDay", today);
+              store.set("presenceCount", sentToday + sent); }
+}
+setInterval(() => { sendPresence(); renderPresence(); }, 60000);
+
+// ---------- Auth: Nama/ID + password saja ----------
+function showAuth(){
+  screen = "auth"; disconnect();
+  $app.innerHTML = `
+  <div class="scroll"><div class="auth">
+    <div class="logo">💬</div><h1>BGYD Chat</h1>
+    <div class="sub">Chat sangat ringan • grup • undangan kode<br>
+      Tanpa server, tanpa email — cukup Nama/ID + password<br>
+      Versi web untuk iPhone, satu grup dengan aplikasi Android.</div>
+    <div class="field"><input id="idIn" placeholder="Nama / ID, contoh: mul_01"
+      autocapitalize="none" autocorrect="off" autocomplete="username"></div>
+    <div class="field"><div class="pwrow">
+      <input id="passIn" type="password" placeholder="Password"
+        autocomplete="current-password">
+      <button type="button" class="secondary" id="eyeBtn" aria-label="Lihat password">👁</button>
+    </div></div>
+    <button class="main" id="authBtn">${registerMode ? "Daftar akun" : "Masuk"}</button>
+    <button class="toggle secondary" id="authToggle">${
+      registerMode ? "Sudah punya akun? Masuk" : "Belum punya akun? Daftar"}</button>
+    <div class="hint">Akun tersimpan di browser ini saja. Tanpa email, password
+      yang lupa tidak bisa dipulihkan — simpan baik-baik.<br>
+      Nama/ID tidak dijamin unik sedunia; yang membedakan grup/chat adalah
+      kode rahasia di undangan.</div>
+    <button class="toggle secondary" id="themeBtn">${
+      darkMode ? "☀️ Mode terang" : "🌙 Mode malam"}</button>
+  </div></div>`;
+  document.getElementById("eyeBtn").onclick = () => {
+    const p = document.getElementById("passIn");
+    p.type = p.type === "password" ? "text" : "password";
+    document.getElementById("eyeBtn").textContent =
+      p.type === "password" ? "👁" : "🙈";
+  };
+  document.getElementById("themeBtn").onclick = () => {
+    darkMode = !darkMode; store.set("dark_mode", darkMode);
+    applyTheme(); showAuth();
+  };
+  document.getElementById("authToggle").onclick = () => {
+    registerMode = !registerMode; showAuth();
+  };
+  document.getElementById("authBtn").onclick = async () => {
+    const id = document.getElementById("idIn").value.trim().toLowerCase()
+      .replace(/\s+/g, "_");
+    const pass = document.getElementById("passIn").value;
+    if (!/^[a-z0-9_.]{3,20}$/.test(id))
+      return toast("Nama/ID harus 3-20 karakter: huruf kecil, angka, titik, atau garis bawah.");
+    if (pass.length < 6) return toast("Password minimal 6 karakter.");
+    const users = store.get("users", {});
+    if (registerMode){
+      if (users[id]) return toast("ID sudah dipakai di browser ini. Pilih ID lain atau masuk.");
+      const salt = randomHex(8);
+      users[id] = { salt, hash: await sha256Hex(salt + ":" + pass) };
+      store.set("users", users);
+    } else {
+      if (!users[id]) return toast("ID tidak ditemukan di browser ini. Daftar dulu ya.");
+      if (users[id].hash !== await sha256Hex(users[id].salt + ":" + pass))
+        return toast("Password salah.");
+    }
+    me = id; store.set("session", me);
+    loadData(); showHome(); connect(false); sendPresence();
+    toast("Selamat datang, @" + me);
+    const pending = new URLSearchParams(location.search).get("code");
+    if (pending){ history.replaceState(null, "", location.pathname);
+      joinByCode(pending); }
+  };
+}
+function logout(){
+  disconnect(); me = ""; store.set("session", "");
+  conversations = []; showAuth();
+}
+
+// ---------- Buat / gabung percakapan ----------
+function newConv(type, title){
+  return { id: randomHex(6), type, title,
+    topic: "sapachat-" + randomHex(16), key: randomHex(16),
+    autoOpen: true, members: [me], admins: [me],
+    autoOpenEnabled: [], autoOpenPolicyTime: 0, messages: [], presence: {} };
+}
+function inviteCode(conv){
+  const o = { v:1, type: conv.type,
+    title: conv.type === "dm" ? me : conv.title,
+    topic: conv.topic, key: conv.key, from: me,
+    admins: conv.admins || [], enabled: conv.autoOpenEnabled || [],
+    policyTime: conv.autoOpenPolicyTime || 0 };
+  return b64urlEncode(te.encode(JSON.stringify(o)));
+}
+function joinByCode(raw){
+  let code = String(raw || "").trim();
+  if (code.includes("code="))
+    code = decodeURIComponent(code.slice(code.indexOf("code=") + 5).split("&")[0]);
+  try {
+    const o = JSON.parse(td.decode(b64urlDecode(code)));
+    if (!o.topic || !o.key) throw new Error("kode tidak lengkap");
+    const existing = findByTopic(o.topic);
+    if (existing){ openChat(existing.id); return; }
+    const type = o.type || "group";
+    const members = [me];
+    if (o.from && o.from !== me) members.push(o.from);
+    let admins = Array.isArray(o.admins) ? o.admins : [];
+    if (!admins.length && type === "group" && o.from) admins = [o.from];
+    const conv = { id: randomHex(6), type, title: o.title || "Grup",
+      topic: o.topic, key: o.key, autoOpen: type === "group",
+      members, admins,
+      autoOpenEnabled: Array.isArray(o.enabled) ? o.enabled : [],
+      autoOpenPolicyTime: o.policyTime || 0, messages: [], presence: {} };
+    conversations.push(conv); saveData();
+    connect(true);                    // ambil cache 12 jam agar riwayat tampil
+    sendPayload(conv, "join", "");
+    toast("Berhasil gabung: " + conv.title);
+    openChat(conv.id);
+  } catch(e){
+    toast("Kode undangan tidak terbaca. Minta kode terbaru dari pengundang.");
+  }
+}
+
+// ---------- Home ----------
+function lastLabel(conv){
+  const msgs = conv.messages || [];
+  if (!msgs.length) return "Belum ada pesan";
+  const m = msgs[msgs.length - 1];
+  const label = m.type === "image" ? "📷 Gambar" :
+    m.type === "voice" ? "🎙 Pesan suara" :
+    m.type === "video" ? "🎬 Video" : (m.text || "");
+  return (m.from || "") + ": " + label;
+}
+function showHome(){
+  screen = "home"; currentConvId = "";
+  const rows = conversations.map(c => `
+    <div class="conv" data-open="${esc(c.id)}">
+      <div class="grow"><div class="name">${c.type === "group" ? "👥" : "👤"}
+        ${esc(c.title)}</div><div class="last">${esc(lastLabel(c))}</div></div>
+      <div class="time">${(c.messages||[]).length ?
+        timeStr(c.messages[c.messages.length-1].time) : ""}</div>
+    </div>`).join("");
+  $app.innerHTML = `
+    <div class="header"><div class="title">BGYD Chat • @${esc(me)}
+      <span class="conn" id="connState"></span></div>
+      <button id="profileBtn">Profil</button></div>
+    <div class="actions">
+      <button id="newChatBtn">＋ Chat</button>
+      <button id="newGroupBtn" class="secondary">＋ Grup</button>
+      <button id="joinBtn" class="accent">Gabung kode</button>
+    </div>
+    <div class="scroll">
+      ${conversations.length ? rows : `<div class="empty">Belum ada chat/grup.<br><br>
+        Buat grup lalu bagikan kode undangannya ke teman, atau tekan
+        “Gabung kode” untuk menempel kode undangan dari aplikasi Android.
+        Teman jauh tetap bisa gabung selama ada internet.</div>`}
+    </div>`;
+  renderConn();
+  document.getElementById("profileBtn").onclick = showProfile;
+  document.getElementById("newChatBtn").onclick = () => promptSheet(
+    "Chat pribadi baru",
+    "Chat pribadi dibuat dengan kode rahasia. Bagikan kodenya ke teman agar ia bisa gabung — nama pengguna saja tidak cukup, demi privasi.",
+    "Nama pengguna teman, contoh: budi_01", peer => {
+      if (!peer) return toast("Isi nama pengguna teman dulu.");
+      const c = newConv("dm", peer); conversations.push(c); saveData();
+      connect(false); showInvite(c);
+    });
+  document.getElementById("newGroupBtn").onclick = () => promptSheet(
+    "Buat grup",
+    "Setelah grup dibuat, bagikan kode undangan ke teman-temanmu. Siapa pun yang memegang kode bisa gabung, jadi bagikan hanya ke orang yang kamu percaya.",
+    "Nama grup", title => {
+      if (!title) return toast("Nama grup tidak boleh kosong.");
+      const c = newConv("group", title); conversations.push(c); saveData();
+      connect(false); openChat(c.id); showInvite(c);
+    });
+  document.getElementById("joinBtn").onclick = () => promptSheet(
+    "Gabung via kode undangan",
+    "Tempel kode undangan dari aplikasi Android (Info grup → kode undangan) atau dari temanmu. Kode itu berisi alamat + kunci rahasia grup.",
+    "Tempel kode undangan grup/chat", code => { if (code) joinByCode(code); }, true);
+  $app.querySelectorAll("[data-open]").forEach(el =>
+    el.onclick = () => openChat(el.dataset.open));
+}
+function refresh(){
+  if (screen === "home") showHome();
+  else if (screen === "chat") renderChat(false);
+}
+
+// ---------- Chat ----------
+const mediaUrls = new Map();       // mid -> objectURL hasil dekripsi
+const mediaLoading = new Set();
+let playingAudio = null, playingMid = "";
+
+function presenceHtml(conv){
+  if (conv.type !== "group") return "";
+  const members = [...(conv.members || [])];
+  members.sort((a,b) => (isOnline(conv,b) - isOnline(conv,a)) ||
+    a.localeCompare(b));
+  const items = members.map(name => {
+    const on = isOnline(conv, name);
+    const seen = (conv.presence || {})[name] || 0;
+    let suffix = name === me ? " (kamu)" : "";
+    if (!on && seen){
+      const mins = Math.max(1, Math.round((Date.now() - seen) / 60000));
+      suffix += " · " + mins + " mnt lalu";
+    }
+    return `<span class="${on ? "" : "off"}">${on ? "🟡" : "○"} @${esc(name)}${esc(suffix)}</span>`;
+  }).join("");
+  return `<div class="presence" id="presenceBar">${items}</div>`;
+}
+function renderPresence(){
+  if (screen !== "chat") return;
+  const conv = findConv(currentConvId);
+  const bar = document.getElementById("presenceBar");
+  if (conv && bar) bar.outerHTML = presenceHtml(conv);
+}
+function linkify(text){
+  return esc(text).replace(/(https?:\/\/[^\s<]+)/g,
+    '<a href="$1" target="_blank" rel="noopener">$1</a>');
+}
+function waveBars(m){
+  const bars = 36, out = [];
+  if (m.wave){
+    const parts = String(m.wave).split(",");
+    for (let i = 0; i < bars; i++){
+      const v = parseInt(parts[Math.min(i, parts.length - 1)], 10);
+      out.push(Math.max(.12, Math.min(1, (isNaN(v) ? 30 : v) / 100)));
+    }
+    return out;
+  }
+  let seed = 0; const s = (m.mid || "") + "|" + (m.dur || 0);
+  for (const ch of s) seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+  let prev = .4;
+  for (let i = 0; i < bars; i++){
+    seed = (seed * 1103515245 + 12345) | 0;
+    const target = .2 + ((seed >>> 8) % 1000) / 1000 * .75;
+    prev = prev * .45 + target * .55;
+    out.push(Math.max(.15, Math.min(1, prev)));
+  }
+  return out;
+}
+function bubbleHtml(conv, m, newMid){
+  const mine = m.from === me;
+  const sender = mine ? "Kamu" : "@" + (m.from || "?");
+  const badge = m.mid === newMid ? '<span class="badge-new">New</span>' : "";
+  let body = "";
+  if (m.type === "image"){
+    const url = mediaUrls.get(m.mid) || m.localData || "";
+    body = url ? `<img class="photo" src="${url}" alt="Gambar">`
+      : `<div class="body">${m.mediaExpired ?
+          "📷 Gambar kedaluwarsa di server, minta kirim ulang." :
+          "📷 Mengunduh gambar…"}</div>`;
+  } else if (m.type === "video"){
+    const url = mediaUrls.get(m.mid) || m.localData || "";
+    body = url ? `<video src="${url}" controls playsinline></video>`
+      : `<div class="body">${m.mediaExpired ?
+          "🎬 Video kedaluwarsa di server, minta kirim ulang." :
+          "🎬 Mengunduh video…"}</div>`;
+  } else if (m.type === "voice"){
+    const bars = waveBars(m).map(v =>
+      `<i style="height:${Math.round(6 + v * 26)}px"></i>`).join("");
+    body = `<div class="voice">
+      <button class="play" data-voice="${esc(m.mid)}" aria-label="Putar pesan suara">${
+        playingMid === m.mid && playingAudio && !playingAudio.paused ? "⏸" : "▶"}</button>
+      <div class="wave" data-wave="${esc(m.mid)}">${bars}</div>
+      <div class="dur">${fmtDur(m.dur || 0)}</div></div>`;
+  } else {
+    body = `<div class="body">${linkify(m.text || "")}</div>`;
+  }
+  return `<div class="bubble ${mine ? "me" : ""}">
+    <div class="sender" style="color:${nameColor(m.from || "")}">${esc(sender)}${badge}</div>
+    ${body}<div class="meta">${timeStr(m.time || Date.now())}</div></div>`;
+}
+function openChat(id){
+  const conv = findConv(id);
+  if (!conv) return;
+  screen = "chat"; currentConvId = id;
+  renderChat(true);
+  for (const m of conv.messages || [])
+    if (m.mediaUrl && !mediaUrls.has(m.mid) && !m.localData) ensureMedia(conv, m);
+  sendPresence();
+}
+function renderChat(scrollBottom){
+  const conv = findConv(currentConvId);
+  if (!conv){ showHome(); return; }
+  const scroller = document.getElementById("msgScroll");
+  const wasNearBottom = !scroller ||
+    scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
+  const draft = document.getElementById("msgIn");
+  const draftVal = draft ? draft.value : "";
+  const latest = conv.type === "group" ? latestLink(conv) : null;
+  $app.innerHTML = `
+    <div class="header">
+      <button id="backBtn" aria-label="Kembali">‹</button>
+      <div class="title">${conv.type === "group" ? "👥" : "👤"} ${esc(conv.title)}</div>
+      <button id="infoBtn">Info</button>
+    </div>
+    ${presenceHtml(conv)}
+    ${conv.type === "group" ? `<div class="newlinkbar">
+      <button class="accent" id="openNewBtn" ${latest ? "" : "disabled"}>
+        ▶ Buka link New${latest ? "" : " (belum ada)"}</button></div>` : ""}
+    <div class="scroll" id="msgScroll"><div class="msgs">
+      ${(conv.messages || []).map(m =>
+        bubbleHtml(conv, m, latest ? latest.mid : null)).join("")}
+    </div></div>
+    <div id="recArea"></div>
+    <div class="composer">
+      <button class="secondary" id="photoBtn" aria-label="Kirim foto">📎</button>
+      <textarea id="msgIn" rows="1" placeholder="Tulis pesan…"></textarea>
+      <button class="secondary" id="voiceBtn" aria-label="Pesan suara">🎙</button>
+      <button class="send" id="sendBtn">Kirim</button>
+    </div>`;
+  const input = document.getElementById("msgIn");
+  input.value = draftVal;
+  const sc = document.getElementById("msgScroll");
+  if (scrollBottom || wasNearBottom) sc.scrollTop = sc.scrollHeight;
+  document.getElementById("backBtn").onclick = () => { stopVoice(); showHome(); };
+  document.getElementById("infoBtn").onclick = () => showInfo(conv);
+  const openNew = document.getElementById("openNewBtn");
+  if (openNew && latest) openNew.onclick = () =>
+    window.open(latest.url, "_blank", "noopener");
+  document.getElementById("sendBtn").onclick = () => {
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    sendText(conv, text);
+  };
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.shiftKey){ e.preventDefault();
+      document.getElementById("sendBtn").click(); }
+  });
+  document.getElementById("photoBtn").onclick = () => pickPhoto(conv);
+  document.getElementById("voiceBtn").onclick = () => startVoice(conv);
+  $app.querySelectorAll("[data-voice]").forEach(el =>
+    el.onclick = () => toggleVoice(conv, el.dataset.voice));
+}
+async function sendText(conv, text){
+  const mid = uuid();
+  conv.messages = conv.messages || [];
+  conv.messages.push({ mid, from: me, type:"msg", text, time: Date.now() });
+  saveData(); renderChat(true);
+  await sendPayload(conv, "msg", text, null, mid);
+}
+
+// ---------- Media: unduh + dekripsi ----------
+async function ensureMedia(conv, m){
+  if (mediaUrls.has(m.mid) || mediaLoading.has(m.mid) || !m.mediaUrl) return;
+  if (m.localData){ mediaUrls.set(m.mid, m.localData); return; }
+  mediaLoading.add(m.mid);
+  try {
+    const r = await fetch(m.mediaUrl);
+    if (!r.ok) throw new Error("unduh gagal");
+    const encrypted = new Uint8Array(await r.arrayBuffer());
+    const plain = await decryptBytes(conv.key, encrypted);
+    const blob = new Blob([plain], { type: m.mime || "application/octet-stream" });
+    mediaUrls.set(m.mid, URL.createObjectURL(blob));
+    if (plain.length <= 900000 && m.type !== "video"){
+      const reader = new FileReader();
+      reader.onload = () => { m.localData = reader.result; saveData(); };
+      reader.readAsDataURL(blob);
+    }
+  } catch(e){
+    m.mediaExpired = true; saveData();
+  } finally {
+    mediaLoading.delete(m.mid);
+    if (screen === "chat" && currentConvId === conv.id) renderChat(false);
+  }
+}
+async function sendMedia(conv, type, data, mime, name, dur, wave){
+  if (data.length > MAX_MEDIA)
+    return toast("Media terlalu besar (" + Math.round(data.length/1024) +
+      " KB). Batas kirim BGYD Chat ~1,8 MB.");
+  toast("Mengirim " + (type === "image" ? "gambar" : "pesan suara") + " terenkripsi…");
+  try {
+    const encrypted = await encryptBytes(conv.key, data);
+    const url = await publishAttachment(encrypted, name + ".enc");
+    if (!url) return toast("Gagal mengunggah media (jaringan/batas server). Coba lagi.");
+    const mid = uuid();
+    const m = { mid, from: me, type, text:"", time: Date.now(),
+      mediaUrl: url, mediaName: name, mime, size: data.length, dur: dur || 0 };
+    if (wave) m.wave = wave;
+    const blob = new Blob([data], { type: mime });
+    mediaUrls.set(mid, URL.createObjectURL(blob));
+    if (data.length <= 900000){
+      const reader = new FileReader();
+      reader.onload = () => { m.localData = reader.result; saveData(); };
+      reader.readAsDataURL(blob);
+    }
+    conv.messages = conv.messages || [];
+    conv.messages.push(m); saveData(); renderChat(true);
+    const extra = { mediaUrl: url, mediaName: name, mime,
+      size: data.length, dur: dur || 0 };
+    if (wave) extra.wave = wave;
+    await sendPayload(conv, type, "", extra, mid);
+  } catch(e){ toast("Gagal mengirim media: " + e.message); }
+}
+
+// ---------- Foto: kompres ≤1,6 MB / maks 1920px ----------
+function pickPhoto(conv){
+  const pick = document.getElementById("filePick");
+  pick.value = "";
+  pick.onchange = async () => {
+    const file = pick.files && pick.files[0];
+    if (!file) return;
+    try {
+      const jpg = await compressImage(file);
+      await sendMedia(conv, "image", jpg, "image/jpeg", "gambar.jpg", 0, "");
+    } catch(e){ toast("Foto gagal diproses: " + e.message); }
+  };
+  pick.click();
+}
+async function compressImage(file){
+  const bmp = await createImageBitmap(file).catch(async () => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej;
+      img.src = url; });
+    return img;
+  });
+  let w = bmp.width, h = bmp.height;
+  const scale = Math.min(1, 1920 / Math.max(w, h));
+  w = Math.round(w * scale); h = Math.round(h * scale);
+  for (let shrink = 0; shrink < 6; shrink++){
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    for (let q = .88; q >= .4; q -= .08){
+      const blob = await new Promise(res => canvas.toBlob(res, "image/jpeg", q));
+      if (blob && blob.size <= PHOTO_TARGET)
+        return new Uint8Array(await blob.arrayBuffer());
+    }
+    if (Math.max(w, h) <= 640) break;
+    w = Math.round(w * .8); h = Math.round(h * .8);
+  }
+  throw new Error("foto terlalu besar untuk dikompresi");
+}
+
+// ---------- Voice: rekam (MediaRecorder) + putar ----------
+let recorder = null, recChunks = [], recStart = 0, recTimer = 0, recAmps = [];
+async function startVoice(conv){
+  if (recorder) return;
+  if (!navigator.mediaDevices || !window.MediaRecorder)
+    return toast("Browser ini tidak mendukung rekam suara. Perbarui iOS/Safari, atau kirim teks/foto saja.");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio:true }); }
+  catch(e){ return toast("Izin mikrofon ditolak. Izinkan mikrofon untuk situs ini di pengaturan Safari."); }
+  const mime = ["audio/mp4","audio/aac","audio/webm;codecs=opus","audio/webm"]
+    .find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || "";
+  recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  recChunks = []; recAmps = []; recStart = Date.now();
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+    src.connect(analyser);
+    const buf = new Uint8Array(analyser.fftSize);
+    recorder._ampTimer = setInterval(() => {
+      analyser.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      recAmps.push(peak);
+    }, 100);
+    recorder._ctx = ctx;
+  } catch(e){}
+  recorder.ondataavailable = e => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = async () => {
+    clearInterval(recorder._ampTimer); clearInterval(recTimer);
+    stream.getTracks().forEach(t => t.stop());
+    if (recorder._ctx) recorder._ctx.close().catch(()=>{});
+    const dur = Date.now() - recStart;
+    const cancelled = recorder._cancelled;
+    const type = recorder.mimeType || mime || "audio/mp4";
+    recorder = null;
+    document.getElementById("recArea").innerHTML = "";
+    if (cancelled) return;
+    const blob = new Blob(recChunks, { type });
+    if (dur < 700 || !blob.size)
+      return toast("Rekaman terlalu pendek, dibatalkan.");
+    const isMp4 = type.includes("mp4") || type.includes("aac");
+    const data = new Uint8Array(await blob.arrayBuffer());
+    await sendMedia(conv, "voice", data, isMp4 ? "audio/mp4" : type,
+      isMp4 ? "suara.m4a" : "suara.webm", dur, waveString());
+  };
+  recorder.start();
+  const area = document.getElementById("recArea");
+  area.innerHTML = `<div class="recbar"><div class="grow">🔴 Merekam
+    <span id="recDur">0:00</span> / 1:00</div>
+    <button class="secondary" id="recCancel">Batal</button>
+    <button id="recSend">Kirim ➤</button></div>`;
+  document.getElementById("recCancel").onclick = () => {
+    if (recorder){ recorder._cancelled = true; recorder.stop(); } };
+  document.getElementById("recSend").onclick = () => {
+    if (recorder) recorder.stop(); };
+  recTimer = setInterval(() => {
+    const el = document.getElementById("recDur");
+    const elapsed = Date.now() - recStart;
+    if (el) el.textContent = fmtDur(elapsed);
+    if (elapsed >= 60000 && recorder){
+      toast("Batas 60 detik tercapai — pesan suara dikirim");
+      recorder.stop();
+    }
+  }, 250);
+}
+function waveString(){
+  if (!recAmps.length) return "";
+  const bars = 36, max = Math.max(1, ...recAmps), out = [];
+  for (let i = 0; i < bars; i++){
+    const from = Math.floor(i * recAmps.length / bars);
+    const to = Math.max(from + 1, Math.floor((i + 1) * recAmps.length / bars));
+    let peak = 0;
+    for (let j = from; j < Math.min(to, recAmps.length); j++)
+      peak = Math.max(peak, recAmps[j]);
+    out.push(Math.min(100, Math.round(12 + Math.sqrt(peak / max) * 88)));
+  }
+  return out.join(",");
+}
+async function toggleVoice(conv, mid){
+  const m = (conv.messages || []).find(x => x.mid === mid);
+  if (!m) return;
+  if (playingMid === mid && playingAudio){
+    if (playingAudio.paused) playingAudio.play(); else playingAudio.pause();
+    renderChat(false); return;
+  }
+  stopVoice();
+  if (!mediaUrls.has(mid) && !m.localData){
+    toast("Mengunduh pesan suara…");
+    await ensureMedia(conv, m);
+  }
+  const url = mediaUrls.get(mid) || m.localData;
+  if (!url) return toast("Pesan suara sudah kedaluwarsa di server, minta kirim ulang.");
+  playingAudio = new Audio(url); playingMid = mid;
+  playingAudio.ontimeupdate = () => {
+    const wave = document.querySelector(`[data-wave="${CSS.escape(mid)}"]`);
+    if (!wave || !playingAudio.duration) return;
+    const done = Math.floor(playingAudio.currentTime /
+      playingAudio.duration * wave.children.length);
+    [...wave.children].forEach((bar, i) =>
+      bar.classList.toggle("done", i < done));
+  };
+  playingAudio.onended = () => { playingMid = ""; playingAudio = null;
+    renderChat(false); };
+  playingAudio.play().catch(() => toast("Suara gagal diputar di browser ini."));
+  renderChat(false);
+}
+function stopVoice(){
+  if (playingAudio){ playingAudio.pause(); playingAudio = null; playingMid = ""; }
+}
+
+// ---------- Sheet / dialog ----------
+function closeSheet(){ const m = document.querySelector(".modal");
+  if (m) m.remove(); }
+function sheet(html){
+  closeSheet();
+  const modal = document.createElement("div");
+  modal.className = "modal";
+  modal.innerHTML = `<div class="sheet">${html}</div>`;
+  modal.addEventListener("click", e => { if (e.target === modal) closeSheet(); });
+  document.body.appendChild(modal);
+  return modal;
+}
+function promptSheet(title, desc, placeholder, onOk, multiline){
+  const modal = sheet(`<h2>${esc(title)}</h2><p>${esc(desc)}</p>
+    <div class="row">${multiline
+      ? `<textarea id="sheetIn" placeholder="${esc(placeholder)}"></textarea>`
+      : `<input id="sheetIn" placeholder="${esc(placeholder)}">`}</div>
+    <button id="sheetOk">Lanjut</button>
+    <button class="secondary" id="sheetCancel">Batal</button>`);
+  modal.querySelector("#sheetCancel").onclick = closeSheet;
+  modal.querySelector("#sheetOk").onclick = () => {
+    const v = modal.querySelector("#sheetIn").value.trim();
+    closeSheet(); onOk(v);
+  };
+  setTimeout(() => modal.querySelector("#sheetIn").focus(), 60);
+}
+function confirmSheet(title, desc, okLabel, onOk){
+  const modal = sheet(`<h2>${esc(title)}</h2><p>${esc(desc)}</p>
+    <button class="danger" id="sheetOk">${esc(okLabel)}</button>
+    <button class="secondary" id="sheetCancel">Batal</button>`);
+  modal.querySelector("#sheetCancel").onclick = closeSheet;
+  modal.querySelector("#sheetOk").onclick = () => { closeSheet(); onOk(); };
+}
+function showInvite(conv){
+  const code = inviteCode(conv);
+  const modal = sheet(`<h2>Undangan ${conv.type === "group" ? "grup" : "chat"}</h2>
+    <p>Bagikan kode ini ke temanmu. Di aplikasi Android: Gabung QR → tempel
+    kode. Di web: Gabung kode → tempel kode. Siapa pun yang memegang kode
+    bisa gabung, jadi bagikan hanya ke orang yang kamu percaya.</p>
+    <div class="row"><textarea readonly id="inviteCode">${esc(code)}</textarea></div>
+    <button id="copyInvite">📋 Salin kode undangan</button>
+    ${navigator.share ? '<button class="secondary" id="shareInvite">Bagikan…</button>' : ""}
+    <button class="secondary" id="closeInvite">Tutup</button>`);
+  modal.querySelector("#copyInvite").onclick = async () => {
+    try { await navigator.clipboard.writeText(code); toast("Kode undangan tersalin."); }
+    catch(e){ modal.querySelector("#inviteCode").select();
+      document.execCommand("copy"); toast("Kode undangan tersalin."); }
+  };
+  const share = modal.querySelector("#shareInvite");
+  if (share) share.onclick = () =>
+    navigator.share({ title:"Undangan BGYD Chat", text: code }).catch(()=>{});
+  modal.querySelector("#closeInvite").onclick = closeSheet;
+}
+function showInfo(conv){
+  const isGroup = conv.type === "group";
+  const iAmAdmin = (conv.admins || []).includes(me);
+  const members = [...(conv.members || [])];
+  const memberRows = isGroup ? members.map(name => {
+    const admin = (conv.admins || []).includes(name);
+    const enabled = (conv.autoOpenEnabled || []).includes(name);
+    const on = isOnline(conv, name);
+    const status = admin ? "admin • auto-buka: selalu diizinkan" :
+      enabled ? "diizinkan admin" : "OFF (belum diizinkan admin)";
+    const toggle = (iAmAdmin && !admin) ? `<label class="switch">
+      <input type="checkbox" data-perm="${esc(name)}" ${enabled ? "checked" : ""}>
+      <span class="track"></span></label>` : "";
+    return `<div class="member"><div class="grow">
+      <div>${on ? "🟡" : "○"} @${esc(name)}${name === me ? " (kamu)" : ""}</div>
+      <div class="status">izin auto-buka: ${esc(status)}</div></div>${toggle}</div>`;
+  }).join("") : "";
+  const modal = sheet(`<h2>${isGroup ? "Info grup" : "Info chat"}</h2>
+    <p><b>${esc(conv.title)}</b>${isGroup ?
+      `<br>${members.length} anggota terdeteksi${iAmAdmin ? " • kamu admin" : ""}` : ""}</p>
+    ${isGroup ? `<p>Toggle izin auto-buka (khusus admin): DEFAULT-nya OFF untuk
+      semua anggota. ON-kan hanya anggota pilihanmu — link LIVE kirimannya akan
+      membuka TikTok otomatis di HP Android anggota lain. Di iPhone/web,
+      auto-buka senyap tidak bisa (batasan iOS); gunakan tombol
+      “▶ Buka link New”.</p><div>${memberRows}</div>` : ""}
+    <button class="accent" id="inviteBtn">▦ Tampilkan kode undangan</button>
+    ${iAmAdmin && isGroup ?
+      '<button class="secondary" id="resendPolicy">↻ Kirim ulang izin auto-buka ke anggota</button>' : ""}
+    <button class="secondary" id="clearBtn">🗑 Hapus riwayat chat ini</button>
+    <button class="danger" id="leaveBtn">${isGroup ?
+      "Keluar / hapus grup dari browser ini" : "Hapus chat dari browser ini"}</button>
+    <button class="secondary" id="closeInfo">Tutup</button>`);
+  modal.querySelector("#inviteBtn").onclick = () => showInvite(conv);
+  modal.querySelector("#closeInfo").onclick = closeSheet;
+  modal.querySelectorAll("[data-perm]").forEach(el =>
+    el.onchange = () => {
+      conv.autoOpenEnabled = conv.autoOpenEnabled || [];
+      if (el.checked && !conv.autoOpenEnabled.includes(el.dataset.perm))
+        conv.autoOpenEnabled.push(el.dataset.perm);
+      if (!el.checked)
+        conv.autoOpenEnabled = conv.autoOpenEnabled.filter(n => n !== el.dataset.perm);
+      conv.autoOpenPolicyTime = Date.now();
+      saveData(); broadcastPolicy(conv);
+      toast("Izin @" + el.dataset.perm + " " + (el.checked ? "ON" : "OFF") +
+        ", tersinkron ke anggota.");
+    });
+  const resend = modal.querySelector("#resendPolicy");
+  if (resend) resend.onclick = () => { broadcastPolicy(conv);
+    toast("Izin auto-buka dikirim ulang ke anggota."); };
+  modal.querySelector("#clearBtn").onclick = () => confirmSheet(
+    "Hapus riwayat chat?",
+    "Semua pesan dan file media chat ini di browser ini akan dihapus agar tidak menumpuk. Grup/anggota tetap ada.",
+    "Hapus riwayat", () => {
+      conv.messages = []; saveData(); closeSheet(); renderChat(true);
+      toast("Riwayat chat dihapus.");
+    });
+  modal.querySelector("#leaveBtn").onclick = () => confirmSheet(
+    isGroup ? "Keluar dari grup?" : "Hapus chat?",
+    "Percakapan ini dihapus dari browser ini. Tanpa server, siapa pun yang memegang kode undangan bisa gabung lagi; untuk mengeluarkan orang secara tuntas, buat grup baru dengan kode baru.",
+    isGroup ? "Keluar" : "Hapus", () => {
+      conversations = conversations.filter(c => c.id !== conv.id);
+      saveData(); closeSheet(); connect(false); showHome();
+    });
+}
+function broadcastPolicy(conv){
+  sendPayload(conv, "autoOpenPolicy", "", {
+    enabled: conv.autoOpenEnabled || [], admins: conv.admins || [],
+    policyTime: conv.autoOpenPolicyTime || Date.now() });
+}
+function showProfile(){
+  const modal = sheet(`<h2>Profil</h2>
+    <p>Masuk sebagai <b>@${esc(me)}</b> (tersimpan di browser ini saja).</p>
+    <button class="secondary" id="themeBtn">${darkMode ?
+      "☀️ Mode terang" : "🌙 Mode malam"}</button>
+    <button class="secondary" id="clearAllBtn">🗑 Hapus semua riwayat chat</button>
+    <p>Batasan iPhone/web: tidak ada kotak chat melayang dan tidak ada
+    auto-buka link senyap (iOS melarangnya), notifikasi latar belakang
+    terbatas — pesan masuk realtime selama halaman/aplikasi web ini terbuka.
+    Gunakan tombol “▶ Buka link New” di grup untuk membuka LIVE terbaru.</p>
+    <button class="danger" id="logoutBtn">Keluar</button>
+    <button class="secondary" id="closeProfile">Tutup</button>`);
+  modal.querySelector("#themeBtn").onclick = () => {
+    darkMode = !darkMode; store.set("dark_mode", darkMode);
+    applyTheme(); closeSheet(); refresh();
+  };
+  modal.querySelector("#clearAllBtn").onclick = () => confirmSheet(
+    "Hapus semua riwayat?",
+    "Semua pesan dan file media di semua chat/grup pada browser ini akan dihapus. Akun dan grup tetap ada.",
+    "Hapus semua", () => {
+      for (const c of conversations) c.messages = [];
+      saveData(); closeSheet(); refresh(); toast("Semua riwayat dihapus.");
+    });
+  modal.querySelector("#logoutBtn").onclick = () => { closeSheet(); logout(); };
+  modal.querySelector("#closeProfile").onclick = closeSheet;
+}
+
+// ---------- Mulai ----------
+applyTheme();
+if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+if (me){
+  loadData(); showHome(); connect(false); sendPresence();
+  const pending = new URLSearchParams(location.search).get("code");
+  if (pending){ history.replaceState(null, "", location.pathname);
+    joinByCode(pending); }
+} else showAuth();
+</script>
+</body>
+</html>
