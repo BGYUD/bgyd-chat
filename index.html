@@ -118,6 +118,7 @@ input,textarea{font:inherit;width:100%;padding:12px;border:1px solid var(--borde
    - Kode undangan: base64url(JSON {v,type,title,topic,key,from,admins,enabled,policyTime}).
    - Payload pesan: {mid,from,type,text,time,...} type: msg|image|voice|video|join|rename|presence|autoOpenPolicy. */
 const DEFAULT_BASE = "https://ntfy.sh";
+const WEB_VERSION = "web v4 · 2026-12-15";
 function relayBase(){
   const v = (store.get("relay_base", "") || "").trim().replace(/\/+$/, "");
   return v || DEFAULT_BASE;
@@ -448,52 +449,125 @@ async function retryFailedMessages(){
       if (m.from === me && m.status === "failed")
         await retryMessage(conv, m.mid);
 }
-window.addEventListener("online", () => { retryFailedMessages(); });
 
-// ---------- ntfy: terima (SSE/EventSource, jalan di Safari) ----------
-let eventSource = null, reconnectTimer = 0, reconnectDelay = 2000, connState = "";
+// ---------- terima realtime (SSE/EventSource, jalan di Safari) ----------
+// Safari/iOS kerap menutup SSE diam-diam. Strategi anti putus-nyambung:
+// - status UI di-debounce: error sesaat tidak mengubah label "terhubung";
+// - reconnect backoff+jitter, bukan tiap 2 detik;
+// - watchdog: tanpa event/keepalive >70 dtk = koneksi basi, sambung ulang;
+// - saat reconnect/online/kembali terlihat: ambil pesan terlewat via poll
+//   (since dimundurkan 5 dtk, duplikat dibuang oleh dedupe mid);
+// - pulih cepat saat halaman kembali terlihat/online/pageshow.
+let eventSource = null, reconnectTimer = 0, reconnectDelay = 2000;
+let connState = "", connShown = "", connDebounce = 0;
+let lastEventAt = 0, stableTimer = 0, watchdogTimer = 0, connecting = false;
 function topics(){ return conversations.map(c => c.topic).filter(Boolean); }
+function setConn(state, immediate){
+  connState = state;
+  clearTimeout(connDebounce);
+  if (immediate || state === "terhubung"){
+    connShown = state; renderConn(); return;
+  }
+  // Tahan label lama 8 dtk: gangguan sesaat tidak membuat status berkedip.
+  connDebounce = setTimeout(() => { connShown = connState; renderConn(); }, 8000);
+}
+function renderConn(){
+  const el = document.getElementById("connState");
+  if (el) el.textContent = connShown ? " • " + connShown : "";
+}
+function sinceParam(forceSince12h){
+  const nowSec = Math.floor(Date.now() / 1000);
+  let since = store.get("ntfy_since", 0);
+  if (!since || forceSince12h) return nowSec - 12 * 3600;
+  return Math.max(0, since - 5);   // overlap 5 dtk, dedupe mid membuang dobel
+}
+async function catchUp(){
+  if (!me || !topics().length) return;
+  try {
+    const url = relayBase() + "/" + topics().map(encodeURIComponent).join(",") +
+                "/json?poll=1&since=" + sinceParam(false);
+    const r = await fetch(url, { cache: "no-store", credentials: "omit" });
+    if (!r.ok) return;
+    const text = await r.text();
+    for (const line of text.split("\n")){
+      if (!line.trim()) continue;
+      let raw; try { raw = JSON.parse(line); } catch(e){ continue; }
+      if (raw.event !== "message") continue;
+      if (raw.time) store.set("ntfy_since",
+        Math.max(store.get("ntfy_since",0), raw.time));
+      handleRaw(raw);
+    }
+  } catch(e){ /* offline sesaat; SSE/reconnect berikutnya mencoba lagi */ }
+}
+function scheduleReconnect(){
+  clearTimeout(reconnectTimer);
+  const jitter = Math.random() * 1000;
+  reconnectTimer = setTimeout(() => connect(false), reconnectDelay + jitter);
+  reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+}
 function connect(forceSince12h){
   disconnect();
-  if (!me || !topics().length) { connState = ""; return; }
-  let since = store.get("ntfy_since", 0);
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (!since || forceSince12h) since = nowSec - 12 * 3600;
+  if (!me || !topics().length) { setConn("", true); return; }
+  connecting = true;
   const url = relayBase() + "/" + topics().map(encodeURIComponent).join(",") +
-              "/sse?since=" + since;
-  connState = "menyambung…"; renderConn();
+              "/sse?since=" + sinceParam(forceSince12h);
+  if (connShown !== "terhubung") setConn("menyambung…");
   const es = new EventSource(url);
   eventSource = es;
-  es.onopen = () => { reconnectDelay = 2000; connState = "terhubung"; renderConn(); };
+  es.onopen = () => {
+    if (eventSource !== es) return;
+    connecting = false; lastEventAt = Date.now();
+    setConn("terhubung", true);
+    // Backoff baru direset setelah koneksi stabil 15 dtk, agar flap
+    // buka-tutup tidak berubah jadi reconnect agresif tiap 2 dtk.
+    clearTimeout(stableTimer);
+    stableTimer = setTimeout(() => { reconnectDelay = 2000; }, 15000);
+  };
   es.onmessage = ev => {
+    if (eventSource !== es) return;
+    lastEventAt = Date.now();
     let raw; try { raw = JSON.parse(ev.data); } catch(e){ return; }
-    if (raw.event !== "message") return;
+    if (raw.event !== "message") return;   // open/keepalive: cukup segarkan watchdog
     if (raw.time) store.set("ntfy_since", Math.max(store.get("ntfy_since",0), raw.time));
     handleRaw(raw);
   };
   es.onerror = () => {
     if (eventSource !== es) return;
-    es.close(); eventSource = null;
-    connState = "terputus, menyambung lagi…"; renderConn();
-    clearTimeout(reconnectTimer);
-    reconnectTimer = setTimeout(() => connect(false), reconnectDelay);
-    reconnectDelay = Math.min(reconnectDelay * 2, 60000);
+    es.close(); eventSource = null; connecting = false;
+    clearTimeout(stableTimer);
+    setConn("terputus, menyambung lagi…");   // tampil hanya bila >8 dtk
+    scheduleReconnect();
   };
 }
 function disconnect(){
-  clearTimeout(reconnectTimer);
+  clearTimeout(reconnectTimer); clearTimeout(stableTimer);
+  connecting = false;
   if (eventSource){ eventSource.close(); eventSource = null; }
 }
-function renderConn(){
-  const el = document.getElementById("connState");
-  if (el) el.textContent = connState ? " • " + connState : "";
+function revive(){
+  if (!me || document.hidden) return;
+  const stale = eventSource && Date.now() - lastEventAt > 70000;
+  if (!eventSource || stale){
+    reconnectDelay = 2000;
+    catchUp();
+    connect(false);
+  } else catchUp();
 }
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && me){
-    if (!eventSource) connect(false);
-    sendPresence();
+clearInterval(watchdogTimer);
+watchdogTimer = setInterval(() => {
+  if (!me || document.hidden || !eventSource) return;
+  if (Date.now() - lastEventAt > 70000){   // Safari membekukan SSE diam-diam
+    reconnectDelay = 2000;
+    catchUp();
+    connect(false);
   }
+}, 20000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && me){ revive(); sendPresence(); }
 });
+window.addEventListener("online", () => { revive(); retryFailedMessages(); });
+window.addEventListener("pageshow", revive);
+window.addEventListener("focus", revive);
 
 function touchPresence(conv, member, ts){
   if (!member) return false;
@@ -1303,30 +1377,33 @@ function showProfile(){
     <p>Masuk sebagai <b>@${esc(me)}</b> (tersimpan di browser ini saja).</p>
     <button class="secondary" id="themeBtn">${darkMode ?
       "☀️ Mode terang" : "🌙 Mode malam"}</button>
-    <button class="secondary" id="relayBtn">🌐 Server relay: ${esc(relayBase())}</button>
+    <label>🌐 Server relay</label>
+    <input id="relayInput" type="url" inputmode="url" autocapitalize="off"
+      autocorrect="off" placeholder="Kosong = ntfy.sh publik"
+      value="${esc(store.get("relay_base", "") || "")}">
+    <button class="secondary" id="relayBtn">Simpan server relay</button>
+    <p class="conn">Semua anggota grup harus memakai alamat relay yang sama.
+    Contoh: https://bgyd-relay.ressml01.workers.dev</p>
     <button class="secondary" id="clearAllBtn">🗑 Hapus semua riwayat chat</button>
     <p>Batasan iPhone/web: tidak ada kotak chat melayang dan tidak ada
     auto-buka link senyap (iOS melarangnya), notifikasi latar belakang
     terbatas — pesan masuk realtime selama halaman/aplikasi web ini terbuka.
     Gunakan tombol “▶ Buka link New” di grup untuk membuka LIVE terbaru.</p>
     <button class="danger" id="logoutBtn">Keluar</button>
+    <p class="conn">BGYD Chat ${WEB_VERSION}</p>
     <button class="secondary" id="closeProfile">Tutup</button>`);
   modal.querySelector("#themeBtn").onclick = () => {
     darkMode = !darkMode; store.set("dark_mode", darkMode);
     applyTheme(); closeSheet(); refresh();
   };
   modal.querySelector("#relayBtn").onclick = () => {
-    const cur = store.get("relay_base", "") || "";
-    const v = prompt("Alamat server relay. Kosongkan untuk ntfy.sh publik " +
-      "(limit 250 pesan/hari per IP). Contoh: " +
-      "https://bgyd-relay.akunmu.workers.dev\nPENTING: semua anggota grup " +
-      "harus memakai alamat relay yang sama.", cur);
-    if (v === null) return;
+    const v = modal.querySelector("#relayInput").value;
     const clean = v.trim().replace(/\/+$/, "");
     if (clean && !clean.startsWith("https://"))
       return toast("Alamat relay harus diawali https://");
     store.set("relay_base", clean);
     store.set("ntfy_since", Math.floor(Date.now()/1000) - 12*3600);
+    reconnectDelay = 2000;
     closeSheet(); connect(false);
     toast(clean ? "Relay diganti ke " + clean : "Relay: ntfy.sh publik");
   };
@@ -1343,8 +1420,14 @@ function showProfile(){
 
 // ---------- Mulai ----------
 applyTheme();
-if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
-  navigator.serviceWorker.register("sw.js").catch(()=>{});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (swReloaded) return; swReloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register("sw.js")
+    .then(reg => reg.update()).catch(()=>{});
+}
 if (me){
   loadData(); showHome(); connect(false); sendPresence();
   const pending = new URLSearchParams(location.search).get("code");
