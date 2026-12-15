@@ -13,3 +13,5 @@ class_name = "RateLimiter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TopicRoom", "RateLimiter"]
+# BGYD Chat relay
+
